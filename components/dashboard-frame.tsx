@@ -137,18 +137,18 @@ export function DashboardFrame({
       </div>
 
       {adding ? (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-navy/48 p-6">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 [contain:layout]">
           <button
             type="button"
             aria-label="Close add project"
-            className="absolute inset-0 cursor-default"
+            className="absolute inset-0 cursor-default bg-navy/48 transform-gpu"
             onClick={() => setAdding(false)}
           />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-project-title"
-            className="relative z-10 w-full max-w-[660px]"
+            className="relative z-10 w-full max-w-[660px] transform-gpu"
           >
             <ScanForm onCancel={() => setAdding(false)} />
           </div>
