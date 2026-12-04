@@ -48,19 +48,24 @@ export function ScanForm({ onCancel }: { onCancel: () => void }) {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (source === "url") return;
+    if (source === "url" && !siteUrl.trim()) {
+      setError("Enter a site URL.");
+      return;
+    }
 
     setPending(true);
     setError(null);
+
+    const body =
+      source === "url"
+        ? { siteUrl: siteUrl.trim(), siteName: siteName.trim() || undefined }
+        : { folderPath, siteName: siteName.trim() || undefined };
 
     try {
       const response = await fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          folderPath,
-          siteName: siteName.trim() || undefined,
-        }),
+        body: JSON.stringify(body),
       });
       const payload = (await response.json()) as {
         error?: string;
@@ -182,14 +187,15 @@ export function ScanForm({ onCancel }: { onCancel: () => void }) {
                 id="site-url"
                 type="url"
                 inputMode="url"
+                required={source === "url"}
                 value={siteUrl}
                 onChange={(event) => setSiteUrl(event.target.value)}
                 placeholder="https://northline.studio"
                 className={`${field} font-mono text-[13px]`}
               />
               <p className="text-[13px] leading-5 text-ink">
-                A published site can be scanned for the same images, videos, and Lottie files.
-                That scan is not available yet.
+                Scans published pages and their stylesheets for images, videos, and Lottie
+                files. Files that never appear on the site are not included.
               </p>
             </div>
           </SourcePanel>
@@ -212,7 +218,7 @@ export function ScanForm({ onCancel }: { onCancel: () => void }) {
         </button>
         <button
           type="submit"
-          disabled={pending || browsing || urlSelected}
+          disabled={pending || browsing}
           className="bg-navy px-5 py-3 text-[14px] leading-[18px] font-medium text-foam disabled:opacity-60"
         >
           {pending ? "Scanning…" : urlSelected ? "Scan site" : "Scan folder"}

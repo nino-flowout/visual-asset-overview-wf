@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, open, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import * as cheerio from "cheerio";
 import { glob } from "fast-glob";
 import {
   toSiteId,
@@ -10,23 +9,21 @@ import {
   type AssetType,
   type AssetUsage,
   type ProjectInventory,
-  type UsageContext,
 } from "@/lib/inventory";
+import { extensionOf, typeFromExtension } from "@/lib/media-types";
+import { ScanError } from "@/lib/scan/error";
 import {
-  MEDIA_EXTENSIONS,
-  extensionOf,
-  typeFromExtension,
-} from "@/lib/media-types";
+  collectCssReferences,
+  collectHtmlReferences,
+  collectScriptReferences,
+  isLottieText,
+  type MarkupReference,
+} from "@/lib/scan/references";
 
 const TEXT_EXTENSIONS = new Set([".html", ".htm", ".css", ".js", ".mjs"]);
 const MAX_TEXT_BYTES = 8 * 1024 * 1024;
 
-export class ScanError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ScanError";
-  }
-}
+export { ScanError };
 
 export interface ScanResult {
   exportRoot: string;
@@ -41,18 +38,6 @@ interface Draft {
   lottieElement: boolean;
   json: boolean;
   usage: Map<string, AssetUsage>;
-}
-
-interface Reference {
-  raw: string;
-  fromFile: string;
-  context: UsageContext;
-  location: string;
-  /** Document URLs resolve from the file. Script strings prefer a site-root path when that file exists. */
-  source?: "document" | "script";
-  alt?: string | null;
-  lottieElement?: boolean;
-  forceType?: AssetType;
 }
 
 export async function scanExportFolder(input: {
@@ -70,7 +55,7 @@ export async function scanExportFolder(input: {
 
   const drafts = new Map<string, Draft>();
 
-  const add = (reference: Reference) => {
+  const add = (reference: MarkupReference) => {
     recordReference(drafts, known, reference);
   };
 
@@ -79,21 +64,12 @@ export async function scanExportFolder(input: {
     if (!TEXT_EXTENSIONS.has(ext)) continue;
     const text = await readText(absFromRel(root, file));
     if (text == null) continue;
-    if (ext === ".html" || ext === ".htm") parseHtml(text, file, add);
-    else if (ext === ".css") {
-      for (const raw of extractUrls(text)) {
-        add({ raw, fromFile: file, context: "page", location: file });
-      }
+    if (ext === ".html" || ext === ".htm") {
+      for (const reference of collectHtmlReferences(text, file)) add(reference);
+    } else if (ext === ".css") {
+      for (const reference of collectCssReferences(text, file)) add(reference);
     } else {
-      for (const raw of extractQuotedPaths(text)) {
-        add({
-          raw,
-          fromFile: file,
-          context: "custom-code",
-          location: file,
-          source: "script",
-        });
-      }
+      for (const reference of collectScriptReferences(text, file)) add(reference);
     }
   }
 
@@ -170,7 +146,7 @@ async function listFiles(root: string): Promise<string[]> {
 function recordReference(
   drafts: Map<string, Draft>,
   known: Map<string, string>,
-  reference: Reference,
+  reference: MarkupReference,
 ): void {
   const raw = reference.raw.trim();
   if (!raw || /^(?:data|blob|javascript|mailto|tel):/i.test(raw)) return;
@@ -219,7 +195,7 @@ function recordReference(
   applyReference(draft, reference);
 }
 
-function applyReference(draft: Draft, reference: Reference): void {
+function applyReference(draft: Draft, reference: MarkupReference): void {
   if (reference.lottieElement) {
     draft.lottieElement = true;
     draft.type = "lottie";
@@ -306,96 +282,7 @@ async function toAsset(root: string, key: string, draft: Draft): Promise<Asset> 
   });
 }
 
-function parseHtml(html: string, fromFile: string, add: (reference: Reference) => void): void {
-  const $ = cheerio.load(html);
-  const location = fromFile;
-
-  const contextFor = (element: Parameters<typeof $>[0]): UsageContext => {
-    const node = $(element);
-    if (node.closest(".w-embed, script").length) return "custom-code";
-    if (node.closest(".w-dyn-list, .w-dyn-items, .w-dyn-item, [data-wf-collection]").length) {
-      return "cms";
-    }
-    return "page";
-  };
-
-  $("img").each((_, element) => {
-    const node = $(element);
-    const context = contextFor(element);
-    const alt = node.attr("alt") ?? null;
-    for (const raw of [node.attr("src"), node.attr("data-src")]) {
-      if (raw) add({ raw, fromFile, context, location, alt });
-    }
-    for (const raw of splitSrcset(node.attr("srcset") ?? "")) {
-      add({ raw, fromFile, context, location, alt });
-    }
-  });
-
-  $("video").each((_, element) => {
-    const node = $(element);
-    const context = contextFor(element);
-    const src = node.attr("src");
-    if (src) add({ raw: src, fromFile, context, location, forceType: "video" });
-    const poster = node.attr("poster");
-    if (poster) add({ raw: poster, fromFile, context, location, forceType: "image" });
-  });
-
-  $("source").each((_, element) => {
-    const node = $(element);
-    const context = contextFor(element);
-    const parent = node.parent().get(0);
-    const parentTag = parent && "tagName" in parent ? parent.tagName.toLowerCase() : "";
-    const typeAttr = (node.attr("type") ?? "").toLowerCase();
-    let forceType: AssetType | undefined;
-    if (parentTag === "video" || typeAttr.startsWith("video/")) forceType = "video";
-    else if (parentTag === "picture" || typeAttr.startsWith("image/")) forceType = "image";
-    const sources = [node.attr("src"), ...splitSrcset(node.attr("srcset") ?? "")].filter(
-      (value): value is string => Boolean(value),
-    );
-    for (const raw of sources) {
-      add({ raw, fromFile, context, location, forceType });
-    }
-  });
-
-  $("lottie-player, [data-animation-type='lottie']").each((_, element) => {
-    const node = $(element);
-    const context = contextFor(element);
-    for (const raw of [node.attr("src"), node.attr("data-src")]) {
-      if (raw) {
-        add({ raw, fromFile, context, location, lottieElement: true, forceType: "lottie" });
-      }
-    }
-  });
-
-  $("link[href]").each((_, element) => {
-    const href = $(element).attr("href");
-    if (!href || !MEDIA_EXTENSIONS.has(extensionOf(stripFragment(href)))) return;
-    add({ raw: href, fromFile, context: contextFor(element), location });
-  });
-
-  $("style").each((_, element) => {
-    const context = contextFor(element);
-    for (const raw of extractUrls($(element).text())) {
-      add({ raw, fromFile, context, location });
-    }
-  });
-
-  $("[style]").each((_, element) => {
-    const style = $(element).attr("style");
-    if (!style) return;
-    for (const raw of extractUrls(style)) {
-      add({ raw, fromFile, context: contextFor(element), location });
-    }
-  });
-
-  $("script").each((_, element) => {
-    for (const raw of extractQuotedPaths($(element).text())) {
-      add({ raw, fromFile, context: "custom-code", location, source: "script" });
-    }
-  });
-}
-
-function resolveLocal(reference: Reference, known: Map<string, string>): string | null {
+function resolveLocal(reference: MarkupReference, known: Map<string, string>): string | null {
   const cleaned = decodePath(stripFragment(reference.raw.trim())).replaceAll("\\", "/");
   if (!cleaned || cleaned.startsWith("#") || isRemote(cleaned)) return null;
 
@@ -442,34 +329,6 @@ function canonicalPath(known: Map<string, string>, relative: string): string {
   return known.get(relative) ?? known.get(relative.toLowerCase()) ?? relative;
 }
 
-function extractUrls(source: string): string[] {
-  const urls: string[] = [];
-  const pattern = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
-  for (const match of source.matchAll(pattern)) {
-    const value = match[2]?.trim();
-    if (value) urls.push(value);
-  }
-  return urls;
-}
-
-function extractQuotedPaths(source: string): string[] {
-  const urls: string[] = [];
-  const pattern = /(['"])([^'"\n]{1,500})\1/g;
-  for (const match of source.matchAll(pattern)) {
-    const value = match[2]?.trim();
-    if (value && MEDIA_EXTENSIONS.has(extensionOf(value))) urls.push(value);
-  }
-  return urls;
-}
-
-function splitSrcset(value: string): string[] {
-  if (!value.trim()) return [];
-  return value
-    .split(",")
-    .map((part) => part.trim().split(/\s+/)[0])
-    .filter((part): part is string => Boolean(part));
-}
-
 function stripFragment(value: string): string {
   const hash = value.indexOf("#");
   const query = value.indexOf("?");
@@ -505,8 +364,7 @@ async function isLottieFile(file: string): Promise<boolean> {
     const length = Math.min(info.size, 8192);
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, 0);
-    const head = buffer.toString("utf8");
-    return head.includes('"layers"') && /"v"\s*:/.test(head);
+    return isLottieText(buffer.toString("utf8"));
   } finally {
     await handle.close();
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isLocalDev } from "@/lib/local-dev";
 import { ScanError, scanExportFolder } from "@/lib/scan/export-folder";
+import { scanSiteUrl } from "@/lib/scan/site-url";
 import { getProjectStore } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   if (!isLocalDev()) {
     return NextResponse.json(
-      { error: "Folder scan is only available in local development." },
+      { error: "Scan is only available in local development." },
       { status: 403 },
     );
   }
@@ -22,11 +23,32 @@ export async function POST(request: Request) {
   }
 
   const folderPath = field(body, "folderPath");
-  if (!folderPath) {
-    return NextResponse.json({ error: "folderPath is required." }, { status: 400 });
+  const siteUrl = field(body, "siteUrl");
+  if (folderPath && siteUrl) {
+    return NextResponse.json(
+      { error: "Provide a folder path or a site URL, not both." },
+      { status: 400 },
+    );
+  }
+  if (!folderPath && !siteUrl) {
+    return NextResponse.json({ error: "folderPath or siteUrl is required." }, { status: 400 });
   }
 
   try {
+    if (siteUrl) {
+      const { inventory } = await scanSiteUrl({
+        siteUrl,
+        siteId: field(body, "siteId"),
+        siteName: field(body, "siteName"),
+      });
+      await getProjectStore().save({ exportRoot: null, inventory });
+      return NextResponse.json({ inventory });
+    }
+
+    if (!folderPath) {
+      return NextResponse.json({ error: "folderPath or siteUrl is required." }, { status: 400 });
+    }
+
     const result = await scanExportFolder({
       folderPath,
       siteId: field(body, "siteId"),
