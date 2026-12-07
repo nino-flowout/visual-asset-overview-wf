@@ -34,6 +34,8 @@ export interface ProjectStore {
   list(): Promise<ProjectSummary[]>;
   get(visualAssetOverviewId: string): Promise<StoredProject | null>;
   save(scan: ProjectScan): Promise<StoredProject>;
+  /** Replaces the inventory and source for an existing overview. The id, display name, and file stay put. */
+  refresh(visualAssetOverviewId: string, scan: ProjectScan): Promise<StoredProject | null>;
   /** Updates the overview name and moves the JSON file when its slug changes. The overview id stays put. */
   rename(visualAssetOverviewId: string, visualAssetOverviewName: string): Promise<ProjectRenameResult>;
   /** Deletes the project JSON file. Does not touch the scanned folder or site. */

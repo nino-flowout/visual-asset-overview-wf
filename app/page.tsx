@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AssetGrid } from "@/components/asset-grid";
 import { AssetList } from "@/components/asset-list";
 import { DashboardFrame } from "@/components/dashboard-frame";
+import { ScannedFrom } from "@/components/scanned-from";
 import { UsageFilter } from "@/components/usage-filter";
 import { ViewToggle, inventoryHref } from "@/components/view-toggle";
 import { formatBytes } from "@/lib/format";
@@ -15,7 +16,6 @@ import {
   type UsageFilter as UsageFilterValue,
 } from "@/lib/inventory";
 import { getProjectStore } from "@/lib/store";
-import type { ProjectSource } from "@/lib/store/types";
 
 const TYPE_FILTERS: { label: string; value?: AssetType }[] = [
   { label: "All" },
@@ -134,7 +134,7 @@ export default async function Home({
               Site-wide inventory — images, videos, and Lottie across pages, CMS, and custom
               code.
             </p>
-            {source ? <ScannedFrom source={source} /> : null}
+            {source && overviewId ? <ScannedFrom projectId={overviewId} source={source} /> : null}
           </section>
 
           <section className="flex flex-wrap items-end gap-8 px-6 pt-10 sm:gap-10 sm:px-10">
@@ -262,33 +262,6 @@ export default async function Home({
         </>
       )}
     </DashboardFrame>
-  );
-}
-
-function ScannedFrom({ source }: { source: ProjectSource }) {
-  const kind = source.type === "folder" ? "Folder" : "URL";
-  const value = source.type === "folder" ? source.path : source.url;
-  const href = source.type === "url" && /^https?:\/\//i.test(source.url) ? source.url : null;
-
-  return (
-    <p className="flex max-w-[760px] flex-wrap items-baseline gap-x-2.5 gap-y-1">
-      <span className="text-[12px] leading-4 font-medium tracking-[0.06em] text-ink uppercase">
-        Scanned from
-      </span>
-      <span className="text-[13px] leading-4 font-medium text-navy">{kind}</span>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className="min-w-0 font-mono text-[13px] leading-5 break-all text-navy underline decoration-mist underline-offset-[3px] hover:decoration-navy"
-        >
-          {value}
-        </a>
-      ) : (
-        <span className="min-w-0 font-mono text-[13px] leading-5 break-all text-navy">{value}</span>
-      )}
-    </p>
   );
 }
 

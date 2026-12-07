@@ -215,6 +215,66 @@ describe("createLocalJsonStore", () => {
     expect(await store.list()).toHaveLength(2);
   });
 
+  it("refreshes one overview in place and leaves its display name and file", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "vao-store-"));
+    directories.push(directory);
+    const store = createLocalJsonStore(directory);
+    const saved = await store.save({
+      source: folder("/tmp/exports/northline"),
+      inventory: inventory(),
+    });
+    const urlProject = await store.save({
+      source: { type: "url", url: "https://northline.studio" },
+      inventory: inventory({
+        siteId: "remote",
+        siteName: "Remote",
+        scannedAt: "2026-11-18T12:00:00.000Z",
+      }),
+    });
+    const renamed = await store.rename(saved.visualAssetOverviewId, "Northline Revised");
+    expect(renamed.ok).toBe(true);
+
+    const refreshed = await store.refresh(saved.visualAssetOverviewId, {
+      source: folder("/tmp/exports/northline-canonical"),
+      inventory: inventory({
+        scannedAt: "2026-12-07T12:00:00.000Z",
+        assets: [
+          {
+            id: "b",
+            name: "logo.png",
+            type: "image",
+            sizeBytes: 4,
+            url: null,
+            path: "images/logo.png",
+            alt: null,
+            usage: [],
+            status: "green",
+          },
+        ],
+      }),
+    });
+
+    expect(refreshed?.visualAssetOverviewId).toBe(saved.visualAssetOverviewId);
+    expect(refreshed?.visualAssetOverviewName).toBe("Northline Revised");
+    expect(refreshed?.source).toEqual(folder("/tmp/exports/northline-canonical"));
+    expect(refreshed?.inventory.assets).toHaveLength(1);
+    expect(refreshed?.inventory.scannedAt).toBe("2026-12-07T12:00:00.000Z");
+    const listed = await store.list();
+    expect(listed).toHaveLength(2);
+    expect(
+      listed.find((item) => item.visualAssetOverviewId === saved.visualAssetOverviewId)?.assetCount,
+    ).toBe(1);
+    const untouched = await store.get(urlProject.visualAssetOverviewId);
+    expect(untouched?.source).toEqual({ type: "url", url: "https://northline.studio" });
+    expect(untouched?.inventory.assets).toHaveLength(0);
+    expect(untouched?.visualAssetOverviewName).toBe("Remote");
+    expect(await store.refresh("missing-project", {
+      source: folder("/tmp/exports/northline"),
+      inventory: inventory(),
+    })).toBeNull();
+    await expect(access(path.join(directory, "northline-revised.json"))).resolves.toBeUndefined();
+  });
+
   it("deletes the project json file", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "vao-store-"));
     directories.push(directory);

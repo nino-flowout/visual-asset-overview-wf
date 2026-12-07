@@ -140,6 +140,25 @@ export function createLocalJsonStore(directory: string): ProjectStore {
       return project;
     },
 
+    async refresh(visualAssetOverviewId, scan) {
+      if (!isSafeSiteId(visualAssetOverviewId)) return null;
+      if (!isSafeSiteId(scan.inventory.siteId)) {
+        throw new Error(`Invalid siteId: ${scan.inventory.siteId}`);
+      }
+      const projects = await readAll();
+      const existing = projects.find(
+        (item) => item.project.visualAssetOverviewId === visualAssetOverviewId,
+      );
+      if (!existing) return null;
+      const next: StoredProject = {
+        ...existing.project,
+        source: scan.source,
+        inventory: scan.inventory,
+      };
+      await writeNamed(existing.fileName.slice(0, -".json".length), next);
+      return next;
+    },
+
     async rename(visualAssetOverviewId, visualAssetOverviewName) {
       const projects = await readAll();
       const existing = projects.find(
