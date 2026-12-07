@@ -48,6 +48,50 @@ body {
   container-type: inline-size;
 }
 
+.nav-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: color-mix(in srgb, #f7fafc 88%, transparent);
+  animation: nav-veil-in 160ms ease both;
+}
+
+.nav-spinner {
+  transform-origin: center;
+  animation: nav-spin 0.75s linear infinite;
+}
+
+@keyframes nav-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nav-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-veil {
+    animation: none;
+  }
+
+  .nav-spinner {
+    animation: nav-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes nav-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .asset-preview {
   height: 190px;
 }

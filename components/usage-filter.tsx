@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useBeginNavigation } from "@/components/navigation-pending";
 
 export function UsageFilter({
   value,
@@ -10,6 +11,7 @@ export function UsageFilter({
   options: { label: string; value: string; href: string }[];
 }) {
   const router = useRouter();
+  const begin = useBeginNavigation();
 
   return (
     <div className="inline-flex items-center gap-2 border border-mist px-3.5 py-2.5 text-[13px] leading-4 text-ink hover:border-navy">
@@ -19,7 +21,9 @@ export function UsageFilter({
         value={value}
         onChange={(event) => {
           const next = options.find((option) => option.value === event.target.value);
-          if (next) router.push(next.href);
+          if (!next) return;
+          begin(next.href);
+          router.push(next.href);
         }}
         className="cursor-pointer bg-transparent text-[13px] leading-4 text-ink outline-none"
       >

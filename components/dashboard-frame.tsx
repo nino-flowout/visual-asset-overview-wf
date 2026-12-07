@@ -3,6 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  inventoryNavigationKey,
+  NavigationPendingProvider,
+  NavigationSpinner,
+  useBeginNavigation,
+  useNavigationPending,
+} from "@/components/navigation-pending";
 import { ScanForm } from "@/components/scan-form";
 import { inventoryHref } from "@/components/view-toggle";
 import type { AssetType, HealthStatus, SizeSort, UsageFilter } from "@/lib/inventory";
@@ -27,7 +34,54 @@ export function DashboardFrame({
   usage?: UsageFilter;
   children: React.ReactNode;
 }) {
+  const navigationKey = inventoryNavigationKey({
+    projectId: activeId,
+    view,
+    type,
+    status,
+    sort,
+    usage,
+  });
+
+  return (
+    <NavigationPendingProvider navigationKey={navigationKey}>
+      <DashboardFrameView
+        projects={projects}
+        activeId={activeId}
+        view={view}
+        type={type}
+        status={status}
+        sort={sort}
+        usage={usage}
+      >
+        {children}
+      </DashboardFrameView>
+    </NavigationPendingProvider>
+  );
+}
+
+function DashboardFrameView({
+  projects,
+  activeId,
+  view,
+  type,
+  status,
+  sort,
+  usage,
+  children,
+}: {
+  projects: ProjectSummary[];
+  activeId?: string;
+  view: "list" | "grid";
+  type?: AssetType;
+  status?: HealthStatus;
+  sort?: SizeSort;
+  usage?: UsageFilter;
+  children: React.ReactNode;
+}) {
   const router = useRouter();
+  const pending = useNavigationPending();
+  const begin = useBeginNavigation();
   const [railOpen, setRailOpen] = useState(true);
   const [adding, setAdding] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<ProjectSummary | null>(null);
@@ -58,11 +112,11 @@ export function DashboardFrame({
         const next = projects.find(
           (project) => project.visualAssetOverviewId !== removed.visualAssetOverviewId,
         );
-        router.push(
-          next
-            ? inventoryHref(next.visualAssetOverviewId, view, { type, status, sort, usage })
-            : "/",
-        );
+        const href = next
+          ? inventoryHref(next.visualAssetOverviewId, view, { type, status, sort, usage })
+          : "/";
+        begin(href);
+        router.push(href);
       }
       router.refresh();
     } catch {
@@ -150,7 +204,10 @@ export function DashboardFrame({
           </aside>
         )}
 
-        <div className="dashboard-main relative min-w-0 flex-1">{children}</div>
+        <div className="dashboard-main relative min-w-0 flex-1" aria-busy={pending}>
+          {children}
+          <NavigationSpinner />
+        </div>
       </div>
 
       {adding ? (
