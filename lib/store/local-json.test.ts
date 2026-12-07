@@ -215,6 +215,30 @@ describe("createLocalJsonStore", () => {
     expect(await store.list()).toHaveLength(2);
   });
 
+  it("deletes the project json file", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "vao-store-"));
+    directories.push(directory);
+    const store = createLocalJsonStore(directory);
+    const saved = await store.save({
+      source: folder("/tmp/exports/northline"),
+      inventory: inventory(),
+    });
+    await store.save({
+      source: { type: "url", url: "https://harbor.example" },
+      inventory: inventory({
+        siteId: "harbor",
+        siteName: "Harbor",
+        scannedAt: "2026-11-19T12:00:00.000Z",
+      }),
+    });
+
+    expect(await store.remove(saved.visualAssetOverviewId)).toBe(true);
+    expect(await store.get(saved.visualAssetOverviewId)).toBeNull();
+    expect(await store.remove(saved.visualAssetOverviewId)).toBe(false);
+    await expect(access(path.join(directory, "northline-studio.json"))).rejects.toThrow();
+    expect(await store.list()).toHaveLength(1);
+  });
+
   it("migrates a legacy export root into an overview id and a folder source", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "vao-store-"));
     directories.push(directory);

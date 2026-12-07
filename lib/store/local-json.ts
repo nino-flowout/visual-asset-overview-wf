@@ -174,6 +174,22 @@ export function createLocalJsonStore(directory: string): ProjectStore {
       }
       return { ok: true, visualAssetOverviewId, visualAssetOverviewName };
     },
+
+    async remove(visualAssetOverviewId) {
+      if (!isSafeSiteId(visualAssetOverviewId)) return false;
+      const projects = await readAll();
+      const existing = projects.find(
+        (item) => item.project.visualAssetOverviewId === visualAssetOverviewId,
+      );
+      if (!existing) return false;
+      try {
+        await unlink(path.join(directory, existing.fileName));
+      } catch (error) {
+        if (isMissing(error)) return false;
+        throw error;
+      }
+      return true;
+    },
   };
 
   return store;

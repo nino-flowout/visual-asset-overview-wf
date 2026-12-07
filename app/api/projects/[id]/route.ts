@@ -60,6 +60,18 @@ export async function PATCH(
   });
 }
 
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  const removed = await getProjectStore().remove(id);
+  if (!removed) {
+    return NextResponse.json({ error: "Project not found." }, { status: 404 });
+  }
+  return NextResponse.json({ visualAssetOverviewId: id });
+}
+
 function overviewName(body: unknown): string | undefined {
   if (!body || typeof body !== "object" || !("visualAssetOverviewName" in body)) return undefined;
   const value = (body as { visualAssetOverviewName?: unknown }).visualAssetOverviewName;

@@ -27,8 +27,50 @@ export function DashboardFrame({
   usage?: UsageFilter;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [railOpen, setRailOpen] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<ProjectSummary | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  function askToRemove(project: ProjectSummary) {
+    setRemoveError(null);
+    setPendingRemove(project);
+  }
+
+  async function confirmRemove() {
+    if (!pendingRemove || removing) return;
+    setRemoving(true);
+    setRemoveError(null);
+    const removed = pendingRemove;
+    try {
+      const response = await fetch(`/api/projects/${removed.visualAssetOverviewId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string };
+        setRemoveError(payload.error ?? "Couldn't remove this project.");
+        return;
+      }
+      setPendingRemove(null);
+      if (removed.visualAssetOverviewId === activeId) {
+        const next = projects.find(
+          (project) => project.visualAssetOverviewId !== removed.visualAssetOverviewId,
+        );
+        router.push(
+          next
+            ? inventoryHref(next.visualAssetOverviewId, view, { type, status, sort, usage })
+            : "/",
+        );
+      }
+      router.refresh();
+    } catch {
+      setRemoveError("Couldn't remove this project.");
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   return (
     <div className="relative min-h-screen bg-[linear-gradient(165deg,#F7FAFC_0%,#E6EDF2_42%,#D5E2EB_100%)]">
@@ -65,6 +107,7 @@ export function DashboardFrame({
                   project={project}
                   active={project.visualAssetOverviewId === activeId}
                   href={inventoryHref(project.visualAssetOverviewId, view, { type, status, sort, usage })}
+                  onRemove={() => askToRemove(project)}
                 />
               ))}
               <button
@@ -128,6 +171,19 @@ export function DashboardFrame({
           </div>
         </div>
       ) : null}
+
+      {pendingRemove ? (
+        <RemoveProjectDialog
+          name={pendingRemove.visualAssetOverviewName}
+          pending={removing}
+          error={removeError}
+          onCancel={() => {
+            if (removing) return;
+            setPendingRemove(null);
+          }}
+          onConfirm={() => void confirmRemove()}
+        />
+      ) : null}
     </div>
   );
 }
@@ -136,10 +192,12 @@ function ProjectRow({
   project,
   active,
   href,
+  onRemove,
 }: {
   project: ProjectSummary;
   active: boolean;
   href: string;
+  onRemove: () => void;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -296,11 +354,90 @@ function ProjectRow({
           <ProjectIconButton label={`Edit ${displayName}`} onClick={beginEdit}>
             <PencilIcon />
           </ProjectIconButton>
-          <ProjectIconButton label={`Remove ${displayName}`} destructive>
+          <ProjectIconButton label={`Remove ${displayName}`} destructive onClick={onRemove}>
             <TrashIcon />
           </ProjectIconButton>
         </span>
       )}
+    </div>
+  );
+}
+
+function RemoveProjectDialog({
+  name,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  pending: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") onCancel();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-6 [contain:layout]">
+      <button
+        type="button"
+        aria-label="Cancel remove project"
+        className="absolute inset-0 cursor-default bg-navy/48 transform-gpu"
+        onClick={onCancel}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-project-title"
+        className="relative z-10 w-full max-w-[480px] bg-foam text-navy transform-gpu"
+      >
+        <div className="flex flex-col gap-2 px-8 pt-7">
+          <p className="text-[12px] leading-4 font-semibold tracking-[0.08em] text-ink uppercase">
+            Projects
+          </p>
+          <h2
+            id="remove-project-title"
+            className="text-[32px] leading-9 font-bold tracking-[-0.03em]"
+          >
+            Remove project
+          </h2>
+          <p className="text-[14px] leading-[22px] text-ink">
+            Remove <span className="font-semibold text-navy">{name}</span> from the dashboard and
+            delete its inventory file. The scanned folder or site is left in place.
+          </p>
+        </div>
+        {error ? (
+          <p className="px-8 pt-4 text-[13px] leading-5 text-mark-red" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex items-center justify-end gap-3 px-8 py-7">
+          <button
+            type="button"
+            onClick={onCancel}
+            autoFocus
+            disabled={pending}
+            className="cursor-pointer border border-mist px-[18px] py-3 text-[14px] leading-[18px] font-medium text-navy disabled:cursor-default disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending}
+            className="cursor-pointer bg-mark-red px-5 py-3 text-[14px] leading-[18px] font-medium text-foam disabled:cursor-default disabled:opacity-60"
+          >
+            {pending ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -339,7 +476,7 @@ function ProjectIconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`flex size-6 items-center justify-center text-mist ${
+      className={`flex size-6 cursor-pointer items-center justify-center text-mist ${
         destructive ? "hover:text-mark-red" : "hover:text-foam"
       }`}
     >
