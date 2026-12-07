@@ -67,9 +67,11 @@ export default async function Home({
   const usage = requestedUsageFilter(requestedUsage);
   const store = getProjectStore();
   const projects = await store.list();
-  const selectedId = requestedId ?? projects[0]?.siteId;
+  const selectedId = requestedId ?? projects[0]?.visualAssetOverviewId;
   const selected = selectedId ? await store.get(selectedId) : null;
   const inventory = selected?.inventory ?? null;
+  const overviewId = selected?.visualAssetOverviewId;
+  const overviewName = selected?.visualAssetOverviewName;
   const visibleAssets = inventory
     ? sortBySize(
         inventory.assets.filter(
@@ -89,7 +91,7 @@ export default async function Home({
   return (
     <DashboardFrame
       projects={projects}
-      activeId={inventory?.siteId}
+      activeId={overviewId}
       view={view}
       type={assetType}
       status={status}
@@ -111,7 +113,7 @@ export default async function Home({
         </p>
       </header>
 
-      {!inventory || !counts ? (
+      {!inventory || !counts || !overviewId || !overviewName ? (
         <section className="flex flex-col gap-4 px-6 pt-14 sm:px-10">
           <h1 className="project-title text-navy">
             {requestedId ? "Project not found" : "No project yet"}
@@ -125,7 +127,7 @@ export default async function Home({
       ) : (
         <>
           <section className="flex flex-col gap-[18px] px-6 pt-12 sm:px-10">
-            <h1 className="project-title text-navy">{inventory.siteName}</h1>
+            <h1 className="project-title text-navy">{overviewName}</h1>
             <p className="max-w-[640px] text-[16px] leading-6 text-ink sm:text-[18px] sm:leading-7">
               Site-wide inventory — images, videos, and Lottie across pages, CMS, and custom
               code.
@@ -167,7 +169,7 @@ export default async function Home({
                 {TYPE_FILTERS.map((filter) => (
                   <FilterChip
                     key={filter.label}
-                    href={inventoryHref(inventory.siteId, view, {
+                    href={inventoryHref(overviewId, view, {
                       type: filter.value,
                       status,
                       sort: sizeSort,
@@ -184,7 +186,7 @@ export default async function Home({
                 {STATUS_FILTERS.map((filter) => (
                   <FilterChip
                     key={filter.label}
-                    href={inventoryHref(inventory.siteId, view, {
+                    href={inventoryHref(overviewId, view, {
                       type: assetType,
                       status: filter.value,
                       sort: sizeSort,
@@ -200,7 +202,7 @@ export default async function Home({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <ViewToggle
-                projectId={inventory.siteId}
+                projectId={overviewId}
                 view={view}
                 type={assetType}
                 status={status}
@@ -212,7 +214,7 @@ export default async function Home({
                 options={USAGE_FILTERS.map((filter) => ({
                   label: filter.label,
                   value: filter.value ?? "any",
-                  href: inventoryHref(inventory.siteId, view, {
+                  href: inventoryHref(overviewId, view, {
                     type: assetType,
                     status,
                     sort: sizeSort,
@@ -221,7 +223,7 @@ export default async function Home({
                 }))}
               />
               <Link
-                href={inventoryHref(inventory.siteId, view, {
+                href={inventoryHref(overviewId, view, {
                   type: assetType,
                   status,
                   sort: sizeSort === "asc" ? "desc" : "asc",
@@ -247,7 +249,7 @@ export default async function Home({
             ) : view === "grid" ? (
               <AssetGrid
                 assets={visibleAssets}
-                projectId={inventory.siteId}
+                projectId={overviewId}
                 total={inventory.assets.length}
               />
             ) : (

@@ -69,14 +69,14 @@ export function ScanForm({ onCancel }: { onCancel: () => void }) {
       });
       const payload = (await response.json()) as {
         error?: string;
-        inventory?: { siteId: string };
+        visualAssetOverviewId?: string;
       };
-      if (!response.ok || !payload.inventory) {
+      if (!response.ok || !payload.visualAssetOverviewId) {
         setError(payload.error ?? "Scan failed.");
         return;
       }
       onCancel();
-      router.push(`/?project=${payload.inventory.siteId}`);
+      router.push(`/?project=${payload.visualAssetOverviewId}`);
       router.refresh();
     } catch {
       setError("Scan failed.");

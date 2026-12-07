@@ -28,12 +28,12 @@ export async function GET(request: Request) {
   }
 
   const project = await getProjectStore().get(projectId);
-  if (!project?.exportRoot) {
+  if (!project || project.source?.type !== "folder") {
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
   try {
-    const file = await resolveInsideRoot(project.exportRoot, relativePath);
+    const file = await resolveInsideRoot(project.source.path, relativePath);
     const bytes = await readFile(file);
     return new NextResponse(new Uint8Array(bytes), {
       headers: {

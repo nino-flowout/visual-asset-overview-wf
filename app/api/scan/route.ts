@@ -41,8 +41,14 @@ export async function POST(request: Request) {
         siteId: field(body, "siteId"),
         siteName: field(body, "siteName"),
       });
-      await getProjectStore().save({ exportRoot: null, inventory });
-      return NextResponse.json({ inventory });
+      const saved = await getProjectStore().save({
+        source: { type: "url", url: siteUrl },
+        inventory,
+      });
+      return NextResponse.json({
+        inventory: saved.inventory,
+        visualAssetOverviewId: saved.visualAssetOverviewId,
+      });
     }
 
     if (!folderPath) {
@@ -54,8 +60,14 @@ export async function POST(request: Request) {
       siteId: field(body, "siteId"),
       siteName: field(body, "siteName"),
     });
-    await getProjectStore().save(result);
-    return NextResponse.json({ inventory: result.inventory });
+    const saved = await getProjectStore().save({
+      source: { type: "folder", path: result.exportRoot },
+      inventory: result.inventory,
+    });
+    return NextResponse.json({
+      inventory: saved.inventory,
+      visualAssetOverviewId: saved.visualAssetOverviewId,
+    });
   } catch (error) {
     if (error instanceof ScanError) {
       return NextResponse.json({ error: error.message }, { status: 400 });

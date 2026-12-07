@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ScanForm } from "@/components/scan-form";
 import { inventoryHref } from "@/components/view-toggle";
 import type { AssetType, HealthStatus, SizeSort, UsageFilter } from "@/lib/inventory";
@@ -58,41 +59,14 @@ export function DashboardFrame({
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-              {projects.map((project) => {
-                const active = project.siteId === activeId;
-                return (
-                  <Link
-                    key={project.siteId}
-                    href={inventoryHref(project.siteId, view, { type, status, sort, usage })}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex flex-col gap-2 border-l-[3px] px-3 py-3.5 ${
-                      active
-                        ? "border-foam bg-foam/12"
-                        : "border-transparent hover:bg-foam/6"
-                    }`}
-                  >
-                    <span
-                      className={`truncate text-[14px] leading-[18px] ${
-                        active ? "font-semibold text-foam" : "font-medium text-mist"
-                      }`}
-                    >
-                      {project.siteName}
-                    </span>
-                    <span className="inline-flex items-center gap-2">
-                      <Dot color="#C23B2A" />
-                      <Dot color="#C99212" />
-                      <Dot color="#1F7A4D" />
-                      <span
-                        className={`font-mono text-[11px] leading-[14px] ${
-                          active ? "text-mist" : "text-mist/70"
-                        }`}
-                      >
-                        {project.counts.red} · {project.counts.yellow} · {project.counts.green}
-                      </span>
-                    </span>
-                  </Link>
-                );
-              })}
+              {projects.map((project) => (
+                <ProjectRow
+                  key={project.visualAssetOverviewId}
+                  project={project}
+                  active={project.visualAssetOverviewId === activeId}
+                  href={inventoryHref(project.visualAssetOverviewId, view, { type, status, sort, usage })}
+                />
+              ))}
               <button
                 type="button"
                 onClick={() => setAdding(true)}
@@ -120,12 +94,12 @@ export function DashboardFrame({
             <div className="flex flex-col items-center gap-2.5">
               {projects.map((project) => (
                 <Link
-                  key={project.siteId}
-                  href={inventoryHref(project.siteId, view, { type, status, sort, usage })}
-                  aria-label={project.siteName}
-                  aria-current={project.siteId === activeId ? "page" : undefined}
+                  key={project.visualAssetOverviewId}
+                  href={inventoryHref(project.visualAssetOverviewId, view, { type, status, sort, usage })}
+                  aria-label={project.visualAssetOverviewName}
+                  aria-current={project.visualAssetOverviewId === activeId ? "page" : undefined}
                   className={`size-2.5 rounded-full ${
-                    project.siteId === activeId ? "bg-foam" : "bg-mist/35"
+                    project.visualAssetOverviewId === activeId ? "bg-foam" : "bg-mist/35"
                   }`}
                 />
               ))}
@@ -155,6 +129,252 @@ export function DashboardFrame({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ProjectRow({
+  project,
+  active,
+  href,
+}: {
+  project: ProjectSummary;
+  active: boolean;
+  href: string;
+}) {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const savingRef = useRef(false);
+  const cancelRef = useRef(false);
+  const closedRef = useRef(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(project.visualAssetOverviewName);
+  const [displayName, setDisplayName] = useState(project.visualAssetOverviewName);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDisplayName(project.visualAssetOverviewName);
+  }, [project.visualAssetOverviewName]);
+
+  useEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing]);
+
+  function beginEdit() {
+    cancelRef.current = false;
+    closedRef.current = false;
+    setDraft(displayName);
+    setError(null);
+    setEditing(true);
+  }
+
+  function closeEdit() {
+    closedRef.current = true;
+    setEditing(false);
+  }
+
+  function cancelEdit() {
+    cancelRef.current = true;
+    setDraft(displayName);
+    setError(null);
+    closeEdit();
+  }
+
+  async function commit() {
+    if (savingRef.current) return;
+    const next = draft.trim();
+    if (!next) {
+      setError("Enter a project name.");
+      inputRef.current?.focus();
+      return;
+    }
+    if (next === displayName) {
+      setError(null);
+      closeEdit();
+      return;
+    }
+
+    savingRef.current = true;
+    setError(null);
+    try {
+      const response = await fetch(`/api/projects/${project.visualAssetOverviewId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visualAssetOverviewName: next }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        visualAssetOverviewName?: string;
+      };
+      if (!response.ok || !payload.visualAssetOverviewName) {
+        setError(payload.error ?? "Couldn't rename this project.");
+        inputRef.current?.focus();
+        return;
+      }
+      setDisplayName(payload.visualAssetOverviewName);
+      closeEdit();
+      router.refresh();
+    } catch {
+      setError("Couldn't rename this project.");
+      inputRef.current?.focus();
+    } finally {
+      savingRef.current = false;
+    }
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void commit();
+  }
+
+  function onBlur() {
+    if (cancelRef.current || closedRef.current) {
+      cancelRef.current = false;
+      return;
+    }
+    void commit();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    cancelEdit();
+  }
+
+  return (
+    <div
+      className={`group relative border-l-[3px] ${
+        active ? "border-foam bg-foam/12" : "border-transparent hover:bg-foam/6"
+      }`}
+    >
+      {editing ? (
+        <form onSubmit={onSubmit} className="flex flex-col gap-2 px-3 py-3.5">
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={onBlur}
+            onKeyDown={onKeyDown}
+            aria-label={`Project name for ${displayName}`}
+            aria-invalid={error ? true : undefined}
+            maxLength={120}
+            spellCheck={false}
+            className="w-full border-0 border-b border-foam/80 bg-transparent p-0 text-[14px] leading-[18px] font-semibold text-foam outline-none"
+          />
+          {error ? (
+            <span className="text-[11px] leading-[14px] text-mark-red">{error}</span>
+          ) : null}
+          <StatusCounts project={project} active={active} />
+        </form>
+      ) : (
+        <Link
+          href={href}
+          aria-current={active ? "page" : undefined}
+          className="flex flex-col gap-2 px-3 py-3.5"
+        >
+          <span
+            className={`truncate text-[14px] leading-[18px] ${
+              active
+                ? "pr-12 font-semibold text-foam"
+                : "font-medium text-mist group-hover:pr-12 group-focus-within:pr-12"
+            }`}
+          >
+            {displayName}
+          </span>
+          <StatusCounts project={project} active={active} />
+        </Link>
+      )}
+      {editing ? null : (
+        <span
+          className={`absolute top-2 right-1.5 flex items-center gap-0.5 ${
+            active
+              ? ""
+              : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+          }`}
+        >
+          <ProjectIconButton label={`Edit ${displayName}`} onClick={beginEdit}>
+            <PencilIcon />
+          </ProjectIconButton>
+          <ProjectIconButton label={`Remove ${displayName}`} destructive>
+            <TrashIcon />
+          </ProjectIconButton>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function StatusCounts({ project, active }: { project: ProjectSummary; active: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Dot color="#C23B2A" />
+      <Dot color="#C99212" />
+      <Dot color="#1F7A4D" />
+      <span
+        className={`font-mono text-[11px] leading-[14px] whitespace-nowrap ${
+          active ? "text-mist" : "text-mist/70"
+        }`}
+      >
+        {project.counts.red} · {project.counts.yellow} · {project.counts.green}
+      </span>
+    </span>
+  );
+}
+
+function ProjectIconButton({
+  label,
+  destructive = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  destructive?: boolean;
+  onClick?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={`flex size-6 items-center justify-center text-mist ${
+        destructive ? "hover:text-mark-red" : "hover:text-foam"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path
+        d="M8.2 2.4 11.6 5.8 4.7 12.7H1.3V9.3L8.2 2.4Z"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="miter"
+      />
+      <path d="M6.7 3.9 10.1 7.3" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path d="M2.2 3.6H11.8" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M5.2 3.6V2.2H8.8V3.6" stroke="currentColor" strokeWidth="1.2" />
+      <path
+        d="M3.2 3.6 3.8 12H10.2L10.8 3.6"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="miter"
+      />
+      <path d="M5.6 5.8V9.8M8.4 5.8V9.8" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
   );
 }
 
